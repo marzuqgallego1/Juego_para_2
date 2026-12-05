@@ -58,175 +58,20 @@
         <label for="games">Elegir minijuego</label>
         <select id="games">
           <option value="">Elige un juego</option>
-          <option value="cocina">Cocina a contrarreloj</option>
-          <option value="puentes">Puentes de bolsillo</option>
-          <option value="tres">Tres en raya</option>
-          <option value="orbita">Órbita de rescate</option>
         </select>
-        <p>Los minijuegos estarán disponibles cuando se integren a la sala.</p>
+        <button id="play" type="button" hidden>Empezar</button>
+        <p id="availability">Los minijuegos estarán disponibles cuando se integren a la sala.</p>
       </div>
+      <section id="active-game" hidden aria-labelledby="game-title">
+        <h3 id="game-title"></h3>
+        <div id="game-root"></div>
+        <button id="back" class="secondary" type="button">Volver al menú</button>
+      </section>
     </section>
     <p id="status" role="status"></p>
     <button id="leave" class="secondary" type="button" hidden>Salir de la sala</button>
   </div>
 </main>
-<script>
-const get = id => document.getElementById(id);
-const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-const validCode = new RegExp('^[' + alphabet + ']{6}$');
-const games = new Set(['', 'cocina', 'puentes', 'tres', 'orbita']);
-const protocol = 'juego-para-2-v1';
-let session;
-
-function show(status = '') {
-  const ready = Boolean(session?.ready);
-  const paired = Boolean(session?.paired);
-  get('entry').hidden = Boolean(session);
-  get('leave').hidden = !session;
-  get('room').hidden = !ready;
-  get('menu').hidden = !paired;
-  get('count').textContent = paired ? '2 de 2' : '1 de 2';
-  get('room-code').textContent = ready ? session.code : '';
-  get('games').value = session?.game ?? '';
-  get('status').textContent = status;
-}
-
-function exit(status) {
-  const old = session;
-  session = undefined;
-  if (old) {
-    clearTimeout(old.timer);
-    if (old.link?.open) old.link.send({ type: 'leave' });
-    old.link?.close();
-    old.peer.destroy();
-  }
-  show(status);
-}
-
-function release(current, link, reason) {
-  if (session !== current || current.link !== link) return;
-  clearTimeout(current.timer);
-  current.link = undefined;
-  current.paired = false;
-  current.game = '';
-  link.close();
-  if (current.host) show(reason + ' Puedes compartir el mismo código.');
-  else exit(reason);
-}
-
-function sendState(current) {
-  current.link.send({ type: 'menu', game: current.game });
-}
-
-function bind(current, link) {
-  if (current.link) {
-    link.on('open', () => link.send({ type: 'full' }));
-    return;
-  }
-  current.link = link;
-  clearTimeout(current.timer);
-  current.timer = setTimeout(() => release(current, link, 'No se pudo conectar a la otra persona.'), 15000);
-  link.on('close', () => release(current, link, 'La otra persona salió o perdió la conexión.'));
-  link.on('error', () => release(current, link, 'Se perdió la conexión con la otra persona.'));
-  link.on('open', () => {
-    if (!current.host) link.send({ type: 'join', protocol });
-  });
-  link.on('data', message => {
-    if (session !== current || current.link !== link || !message) return;
-    if (message.type === 'leave') return release(current, link, 'La otra persona salió de la sala.');
-    if (!current.host && message.type === 'full') return exit('La sala ya tiene dos personas.');
-    if (current.host && message.type === 'join' && message.protocol === protocol && !current.paired) {
-      clearTimeout(current.timer);
-      current.paired = true;
-      sendState(current);
-      show('Ambos están conectados.');
-    }
-    if (!current.host && message.type === 'menu' && games.has(message.game)) {
-      clearTimeout(current.timer);
-      current.ready = current.paired = true;
-      current.game = message.game;
-      show('Ambos están conectados.');
-    }
-    if (current.host && current.paired && message.type === 'choose' && games.has(message.game)) {
-      current.game = message.game;
-      sendState(current);
-      show('Ambos están conectados.');
-    }
-  });
-}
-
-function start(host, code, retries = 2) {
-  if (typeof Peer !== 'function') return show('No se cargó PeerJS. Recarga la página e inténtalo de nuevo.');
-  const id = 'marzuqgallego1-juego-para-2-' + code;
-  const peer = host ? new Peer(id) : new Peer();
-  const current = { host, code, peer, game: '' };
-  session = current;
-  show(host ? 'Creando sala…' : 'Buscando sala…');
-  current.timer = setTimeout(() => exit('La conexión tardó demasiado. Inténtalo de nuevo.'), 15000);
-  peer.on('open', () => {
-    if (session !== current) return;
-    if (host) {
-      clearTimeout(current.timer);
-      current.ready = true;
-      show('Esperando a la otra persona…');
-    } else {
-      bind(current, peer.connect(id, { reliable: true }));
-    }
-  });
-  peer.on('connection', link => {
-    if (session === current && host) bind(current, link);
-    else link.on('open', () => link.close());
-  });
-  peer.on('error', error => {
-    if (session !== current) return;
-    if (host && error.type === 'unavailable-id' && retries > 0) {
-      exit();
-      return start(true, makeCode(), retries - 1);
-    }
-    exit(error.type === 'peer-unavailable'
-      ? 'No encontramos esa sala. Revisa el código con quien la creó.'
-      : 'No pudimos conectar con PeerJS. Inténtalo de nuevo.');
-  });
-  peer.on('disconnected', () => {
-    if (session === current && !current.paired) exit('Se perdió la conexión con PeerJS. Inténtalo de nuevo.');
-    else if (session === current) peer.reconnect();
-  });
-}
-
-function makeCode() {
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join('');
-}
-
-get('create').addEventListener('click', () => start(true, makeCode()));
-get('join-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const code = get('code').value.trim().toUpperCase();
-  if (!validCode.test(code)) return show('Escribe un código de seis caracteres tal como te lo compartieron.');
-  start(false, code);
-});
-get('games').addEventListener('change', event => {
-  const game = event.target.value;
-  if (!session?.paired || !games.has(game)) return;
-  if (session.host) {
-    session.game = game;
-    sendState(session);
-  } else {
-    session.link.send({ type: 'choose', game });
-  }
-});
-get('copy').addEventListener('click', async () => {
-  const current = session;
-  if (!current) return;
-  try {
-    await navigator.clipboard.writeText(current.code);
-    if (session === current) show('Código copiado.');
-  } catch {
-    if (session === current) show('Selecciona el código de la sala para copiarlo.');
-  }
-});
-get('leave').addEventListener('click', () => exit('Saliste de la sala.'));
-addEventListener('pagehide', () => exit());
-</script>
+<script type="module" src="./platform/sala.mjs"></script>
 </body>
 </html>

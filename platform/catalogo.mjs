@@ -1,0 +1,7 @@
+// Añade load: () => import('../juegos/<id>/index.mjs') cuando el juego esté listo.
+export const catalog = [
+  { id: 'cocina', title: 'Cocina a contrarreloj' },
+  { id: 'puentes', title: 'Puentes de bolsillo' },
+  { id: 'tres', title: 'Tres en raya' },
+  { id: 'orbita', title: 'Órbita de rescate' },
+];
