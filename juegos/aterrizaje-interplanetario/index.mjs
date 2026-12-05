@@ -4,6 +4,7 @@ export function mount({ root, role, send }) {
   const frame = document.createElement('iframe');
   const url = new URL('./index.html', import.meta.url);
   url.searchParams.set('room', role);
+  url.searchParams.set('v', 'controles-por-dispositivo-1');
   frame.src = url.href;
   frame.title = 'Aterrizaje interplanetario';
   frame.className = 'aterrizaje-frame';

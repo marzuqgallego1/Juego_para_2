@@ -6,7 +6,7 @@ export const catalog = [
   {
     id: 'aterrizaje-interplanetario',
     title: 'Aterrizaje interplanetario',
-    load: () => import('../juegos/aterrizaje-interplanetario/index.mjs?v=aterrizaje-2'),
+    load: () => import('../juegos/aterrizaje-interplanetario/index.mjs?v=controles-por-dispositivo-1'),
   },
   { id: 'orbita-al-rescate', title: 'Órbita al rescate' },
 ];

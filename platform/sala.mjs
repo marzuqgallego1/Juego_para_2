@@ -1,4 +1,4 @@
-import { catalog } from './catalogo.mjs?v=aterrizaje-2';
+import { catalog } from './catalogo.mjs?v=controles-por-dispositivo-1';
 import { createGameRuntime } from './minijuegos.mjs';
 
 const get = id => document.getElementById(id);

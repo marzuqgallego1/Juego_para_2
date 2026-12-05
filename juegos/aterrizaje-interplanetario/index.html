@@ -170,8 +170,10 @@
         [data-room-role="guest"] #room-launch { display: none; }
         [data-room-role] #room-info { display: block; }
         #room-launch button:disabled { opacity: .5; cursor: default; }
-        @media (any-pointer: coarse) {
-            [data-room-role] #touch-controls:not(.hidden) { display: flex; }
+        [data-room-role] #touch-controls { display: none; }
+        [data-room-role][data-flight-controls="touch"] #touch-controls:not(.hidden) {
+            display: flex;
+            z-index: 25;
         }
         @media (max-width: 640px) {
             [data-room-role] #hud-navigation { max-width: 66%; }
@@ -431,6 +433,9 @@
                 </button>
                 <button id="btn-hud-pause" title="Pausa (P / ESC)" class="btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
                     ❚❚
+                </button>
+                <button id="btn-control-layout" type="button" aria-pressed="false" title="Mostrar u ocultar los controles táctiles" class="hidden btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                    Táctil
                 </button>
                 <button id="btn-hud-menu" title="Menú Principal" class="host-only btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-bold text-amber-300 cursor-pointer">
                     MENÚ
@@ -1100,10 +1105,25 @@
             updateTelemetryHUD();
         }
 
+        function setFlightControlLayout(useTouch) {
+            document.documentElement.dataset.flightControls = useTouch ? 'touch' : 'keyboard';
+            document.getElementById('btn-control-layout').setAttribute('aria-pressed', String(useTouch));
+        }
+
         function initRoom() {
             if (!roomRole) return;
             cooperativeMode = true;
-            document.documentElement.dataset.roomRole = roomRole;
+            const preferences = document.documentElement.dataset;
+            preferences.roomRole = roomRole;
+            const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+            const finePointer = window.matchMedia('(pointer: fine)').matches;
+            setFlightControlLayout(coarsePointer || (!finePointer && window.navigator.maxTouchPoints > 0));
+            document.getElementById('btn-control-layout').classList.remove('hidden');
+            bindClick('btn-control-layout', () => {
+                clearControls();
+                setFlightControlLayout(preferences.flightControls !== 'touch');
+            });
+
             const label = roomRole === 'host' ? 'J1 · Nave azul' : 'J2 · Nave naranja';
             const controlHint = `${label}. Usa los botones táctiles, WASD o las flechas.`;
             document.getElementById('room-pilot').textContent = label;

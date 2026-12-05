@@ -12,14 +12,17 @@ const draw = new Proxy({}, {
   get: (_, name) => name.includes('Gradient') ? () => ({ addColorStop() {} }) : () => {},
 });
 
-function pilotPage(role) {
+function pilotPage(role, { coarse = false, fine = !coarse, touchPoints = 0, width = 900 } = {}) {
   const messages = [];
   const elements = new Map();
   const events = {};
   let now = 100;
   const parent = { postMessage: message => messages.push(structuredClone(message)) };
   const window = { parent, location: { search: '?room=' + role, origin },
-    innerWidth: 900, innerHeight: 640, addEventListener: (name, listener) => { events[name] = listener; } };
+    innerWidth: width, innerHeight: 640,
+    navigator: { maxTouchPoints: touchPoints },
+    matchMedia: query => ({ matches: query.includes('coarse') ? coarse : fine }),
+    addEventListener: (name, listener) => { events[name] = listener; } };
   const document = {
     documentElement: { dataset: {} },
     addEventListener() {},
@@ -30,6 +33,7 @@ function pilotPage(role) {
         elements.set(id, {
           width: 900, height: 640, style: {}, value: 'coop',
           getContext: () => draw,
+          setAttribute(name, value) { this[name] = value; },
           classList: {
             add: value => classes.add(value),
             remove: value => classes.delete(value),
@@ -77,9 +81,11 @@ test('la sala ofrece Aterrizaje interplanetario y reserva Órbita al rescate', (
   });
 });
 
-test('el móvil y el computador controlan naves distintas de la misma partida', () => {
-  const host = pilotPage('host');
-  const guest = pilotPage('guest');
+test('el anfitrión de PC usa el teclado y el invitado móvil usa los botones', () => {
+  const host = pilotPage('host', { width: 600 });
+  const guest = pilotPage('guest', { fine: false, touchPoints: 5 });
+  assert.equal(host.document.documentElement.dataset.flightControls, 'keyboard');
+  assert.equal(guest.document.documentElement.dataset.flightControls, 'touch');
   const start = host.document.getElementById('btn-start-expedition');
   assert.equal(start.disabled, true);
   relay(guest, host);
@@ -106,6 +112,40 @@ test('el móvil y el computador controlan naves distintas de la misma partida', 
   relay(guest, host);
   host.frame();
   assert.equal(host.run('wingmate.thrusting'), false);
+});
+
+test('el anfitrión móvil usa los botones y el invitado de PC usa el teclado', () => {
+  const host = pilotPage('host', { coarse: true, touchPoints: 5, width: 1000 });
+  const guest = pilotPage('guest');
+  relay(guest, host);
+  host.document.getElementById('btn-start-expedition').click();
+  host.frame();
+  relay(host, guest);
+  assert.equal(host.document.documentElement.dataset.flightControls, 'touch');
+  assert.equal(guest.document.documentElement.dataset.flightControls, 'keyboard');
+
+  host.document.getElementById('touch-thrust').pointer('pointerdown');
+  host.frame();
+  assert.equal(host.run('ship.landedBody'), null);
+  assert.equal(host.run('wingmate.landedBody.id'), 'selene');
+
+  guest.key('keydown', 'KeyW');
+  relay(guest, host);
+  host.frame();
+  assert.equal(host.run('wingmate.landedBody'), null);
+
+  guest.document.getElementById('btn-control-layout').click();
+  assert.equal(guest.document.documentElement.dataset.flightControls, 'touch');
+  assert.equal(guest.run('localControls()'), 0);
+  relay(guest, host);
+  host.frame();
+  assert.equal(host.run('wingmate.thrusting'), false);
+
+  guest.document.getElementById('btn-control-layout').click();
+  host.frame(60);
+  relay(host, guest);
+  assert.equal(guest.document.documentElement.dataset.flightControls, 'keyboard');
+  assert.equal(host.document.documentElement.dataset.flightControls, 'touch');
 });
 
 test('el invitado recibe la pausa y el reinicio conjunto', () => {
