@@ -68,8 +68,13 @@ function relay(from, to) {
   for (const action of from.takeActions()) to.receive(action);
 }
 
-test('la sala ofrece Órbita de rescate como minijuego disponible', () => {
-  assert.equal(typeof catalog.find(game => game.id === 'orbita').load, 'function');
+test('la sala ofrece Aterrizaje interplanetario y reserva Órbita al rescate', () => {
+  const aterrizaje = catalog.find(game => game.id === 'aterrizaje-interplanetario');
+  assert.equal(aterrizaje?.title, 'Aterrizaje interplanetario');
+  assert.equal(typeof aterrizaje.load, 'function');
+  assert.deepEqual(catalog.find(game => game.id === 'orbita-al-rescate'), {
+    id: 'orbita-al-rescate', title: 'Órbita al rescate',
+  });
 });
 
 test('el móvil y el computador controlan naves distintas de la misma partida', () => {
@@ -132,7 +137,7 @@ test('el invitado recibe la pausa y el reinicio conjunto', () => {
 });
 
 test('la sala entrega acciones al marco correcto y lo retira al volver al menú', async t => {
-  const { mount } = await catalog.find(game => game.id === 'orbita').load();
+  const { mount } = await catalog.find(game => game.id === 'aterrizaje-interplanetario').load();
   const sent = [];
   const received = [];
   const listener = new Map();

@@ -5,8 +5,8 @@ export function mount({ root, role, send }) {
   const url = new URL('./index.html', import.meta.url);
   url.searchParams.set('room', role);
   frame.src = url.href;
-  frame.title = 'Órbita de rescate';
-  frame.className = 'orbita-frame';
+  frame.title = 'Aterrizaje interplanetario';
+  frame.className = 'aterrizaje-frame';
 
   let ready = false;
   const pending = [];
@@ -27,7 +27,7 @@ export function mount({ root, role, send }) {
   }
 
   window.addEventListener('message', fromFrame);
-  root.classList.add('orbita-root');
+  root.classList.add('aterrizaje-root');
   root.append(frame);
 
   return {
@@ -39,7 +39,7 @@ export function mount({ root, role, send }) {
     destroy() {
       window.removeEventListener('message', fromFrame);
       frame.remove();
-      root.classList.remove('orbita-root');
+      root.classList.remove('aterrizaje-root');
     },
   };
 }
