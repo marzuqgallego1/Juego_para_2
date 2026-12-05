@@ -1,0 +1,45 @@
+.tres-game {
+  --tres-robot: #99e2de;
+  --tres-book: #ffd695;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+}
+
+.tres-game [data-piece="host"] { color: var(--tres-robot); }
+.tres-game [data-piece="guest"] { color: var(--tres-book); }
+
+.tres-game .tres-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 700;
+}
+
+.tres-player svg { width: 30px; height: 30px; }
+.tres-status { min-height: 1.5em; margin: 0; font-weight: 700; text-align: center; }
+
+.tres-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(5px, 2vw, 10px);
+  width: min(100%, 20rem);
+}
+
+.tres-board .tres-cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid #6b597b;
+  background: #2d2440;
+  touch-action: manipulation;
+}
+
+.tres-cell svg { width: 72%; height: 72%; max-width: 66px; max-height: 66px; }
+.tres-cell[aria-disabled="true"] { cursor: default; }
+.tres-cell[aria-disabled="false"]:hover { background: #453657; border-color: #d1a9ed; }
+.tres-board .tres-win { background: #42334f; border-color: currentColor; }
