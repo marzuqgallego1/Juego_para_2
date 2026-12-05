@@ -205,6 +205,7 @@ get('games').addEventListener('change', event => {
   if (session.host) {
     session.game = game;
     sendState(session);
+    show('Ambos están conectados.');
   } else {
     session.link.send({ type: 'choose', game });
   }

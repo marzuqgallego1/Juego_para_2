@@ -65,7 +65,9 @@ test('dos jugadores abren y cierran un juego dentro de la misma sala', async () 
   try {
     assert.equal(host('count').textContent, '2 de 2');
     assert.equal(guest('count').textContent, '2 de 2');
-    guest('games').emit('change', { target: { value: 'tres' } });
+    host('games').emit('change', { target: { value: 'tres' } });
+    assert.equal(host('play').hidden, false);
+    assert.equal(guest('games').value, 'tres');
     assert.equal(host('games').value, 'tres');
     guest('play').emit('click');
     await new Promise(resolve => setImmediate(resolve));
