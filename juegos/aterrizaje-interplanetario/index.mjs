@@ -1,10 +1,11 @@
 const channel = 'aterrizaje-interplanetario';
 
 export function mount({ root, role, send }) {
+  const panel = root.closest('#active-game');
   const frame = document.createElement('iframe');
   const url = new URL('./index.html', import.meta.url);
   url.searchParams.set('room', role);
-  url.searchParams.set('v', 'controles-por-dispositivo-1');
+  url.searchParams.set('v', 'interfaz-movil-1');
   frame.src = url.href;
   frame.title = 'Aterrizaje interplanetario';
   frame.className = 'aterrizaje-frame';
@@ -28,6 +29,7 @@ export function mount({ root, role, send }) {
   }
 
   window.addEventListener('message', fromFrame);
+  panel?.classList.add('aterrizaje-active');
   root.classList.add('aterrizaje-root');
   root.append(frame);
 
@@ -41,6 +43,7 @@ export function mount({ root, role, send }) {
       window.removeEventListener('message', fromFrame);
       frame.remove();
       root.classList.remove('aterrizaje-root');
+      panel?.classList.remove('aterrizaje-active');
     },
   };
 }

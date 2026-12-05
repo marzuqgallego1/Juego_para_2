@@ -81,9 +81,18 @@ test('la sala ofrece Aterrizaje interplanetario y reserva Órbita al rescate', (
   });
 });
 
+test('la interfaz de vuelo carga sus estilos desde el propio juego', () => {
+  const stylesheet = html.match(/href="(\.\/flight-utilities\.css)(?:\?[^"]*)?"/)?.[1];
+  assert.ok(stylesheet, 'el juego carga una hoja de estilos del mismo sitio');
+  assert.doesNotMatch(html, /<script[^>]+cdn\.tailwindcss\.com/);
+  const css = readFileSync(new URL('../juegos/aterrizaje-interplanetario/' + stylesheet, import.meta.url), 'utf8');
+  assert.match(css, /\.fixed\s*\{\s*position:\s*fixed/);
+  assert.match(css, /\.hidden\s*\{\s*display:\s*none/);
+});
+
 test('el anfitrión de PC usa el teclado y el invitado móvil usa los botones', () => {
   const host = pilotPage('host', { width: 600 });
-  const guest = pilotPage('guest', { fine: false, touchPoints: 5 });
+  const guest = pilotPage('guest', { fine: true, touchPoints: 5, width: 390 });
   assert.equal(host.document.documentElement.dataset.flightControls, 'keyboard');
   assert.equal(guest.document.documentElement.dataset.flightControls, 'touch');
   const start = host.document.getElementById('btn-start-expedition');
@@ -156,11 +165,21 @@ test('el invitado recibe la pausa y el reinicio conjunto', () => {
   host.frame();
   relay(host, guest);
   assert.equal(guest.run('currentRouteIdx'), 9);
-  guest.key('keydown', 'Escape');
+  guest.document.getElementById('btn-hud-pause').click();
   relay(guest, host);
   host.frame(52);
   relay(host, guest);
   assert.equal(guest.run('gameState'), 'PAUSED');
+  assert.equal(guest.document.getElementById('touch-controls').classList.contains('hidden'), true);
+
+  guest.document.getElementById('btn-resume').click();
+  relay(guest, host);
+  host.frame(52);
+  relay(host, guest);
+  assert.equal(guest.run('gameState'), 'PLAYING');
+  assert.equal(guest.document.getElementById('touch-controls').classList.contains('hidden'), false);
+  assert.equal(guest.document.getElementById('hud').classList.contains('hidden'), false);
+  assert.match(guest.document.getElementById('hud-j2-condition').textContent, /100%/);
 
   host.run("respawnAtLastCheckpoint()");
   host.frame(52);
@@ -188,7 +207,12 @@ test('la sala entrega acciones al marco correcto y lo retira al volver al menú'
     focus() {},
     remove() { this.removed = true; },
   };
+  const panelClasses = new Set();
   const root = {
+    closest: selector => {
+      assert.equal(selector, '#active-game');
+      return { classList: { add: value => panelClasses.add(value), remove: value => panelClasses.delete(value) } };
+    },
     append: item => assert.equal(item, frame),
     classList: { add: value => classes.add(value), remove: value => classes.delete(value) },
   };
@@ -206,6 +230,7 @@ test('la sala entrega acciones al marco correcto y lo retira al volver al menú'
   };
   globalThis.document = { createElement: () => frame };
   const game = mount({ root, role: 'guest', send: action => sent.push(action) });
+  assert.equal(panelClasses.has('aterrizaje-active'), true);
   const frameUrl = new URL(frame.src);
   assert.equal(frameUrl.pathname, new URL('../juegos/aterrizaje-interplanetario/index.html', import.meta.url).pathname);
   const frameOrigin = frameUrl.origin;
@@ -225,4 +250,5 @@ test('la sala entrega acciones al marco correcto y lo retira al volver al menú'
   assert.equal(frame.removed, true);
   assert.equal(listener.size, 0);
   assert.equal(classes.size, 0);
+  assert.equal(panelClasses.size, 0);
 });
