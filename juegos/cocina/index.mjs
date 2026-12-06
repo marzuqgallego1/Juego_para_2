@@ -68,6 +68,33 @@ function validState(state) {
     (notice.count === undefined || Number.isInteger(notice.count)));
 }
 
+// Keep at most one snapshot in transit. Read the current state when the guest
+// acknowledges it, so slow connections do not accumulate stale frames.
+export function createSnapshotSender(sendLatest) {
+  let sequence = 0;
+  let inFlight = false;
+  let pending = false;
+
+  function publish() {
+    if (inFlight) {
+      pending = true;
+      return;
+    }
+    inFlight = true;
+    pending = false;
+    sendLatest(++sequence);
+  }
+
+  return {
+    publish,
+    acknowledge(received) {
+      if (!inFlight || received !== sequence) return;
+      inFlight = false;
+      if (pending) publish();
+    },
+  };
+}
+
 export function mount({ root, role, send }) {
   const isHost = role === 'host';
   const frame = root.closest('#active-game');
@@ -90,17 +117,23 @@ export function mount({ root, role, send }) {
   const pressedDirections = new Map();
   let lastRemoteMove = 0;
   let pendingGuest = !isHost;
+  let guestAcknowledges;
+  const snapshots = createSnapshotSender(sendSnapshot);
 
   function draw() {
     render(state, ready, preview, Date.now() < feedbackUntil ? 'No se pudo usar esa estación' : '');
   }
 
+  function sendSnapshot(sequence) {
+    const { stations, ...snapshot } = state;
+    send({ type: 'cocina-state', turn, sequence, snapshot });
+  }
+
   function publish() {
     draw();
-    if (state) {
-      const { stations, ...snapshot } = state;
-      send({ type: 'cocina-state', turn, snapshot });
-    }
+    if (!state) return;
+    if (guestAcknowledges) snapshots.publish();
+    else sendSnapshot();
   }
 
   function commit(side, action) {
@@ -244,7 +277,7 @@ export function mount({ root, role, send }) {
       publish();
     } else if (pendingGuest && now - lastHello >= 900) {
       lastHello = now;
-      send({ type: 'cocina-ready' });
+      send({ type: 'cocina-ready', acknowledgeSnapshots: true });
     }
   }
 
@@ -255,9 +288,12 @@ export function mount({ root, role, send }) {
     receive(message) {
       if (isHost) {
         if (message?.type === 'cocina-ready') {
+          if (!ready) guestAcknowledges = message.acknowledgeSnapshots === true;
           ready = true;
           send({ type: 'cocina-ready-ack' });
           publish();
+        } else if (message?.type === 'cocina-state-ack') {
+          snapshots.acknowledge(message.sequence);
         } else if (message?.type === 'cocina-action' && message.turn === turn) {
           commit('guest', message.action);
         }
@@ -269,7 +305,11 @@ export function mount({ root, role, send }) {
         feedbackUntil = message.done ? 0 : Date.now() + 1350;
         draw();
       }
-      if (message?.type !== 'cocina-state' || !Number.isSafeInteger(message.turn) || message.turn < Math.max(turn, 1) ||
+      if (message?.type !== 'cocina-state') return;
+      if (Number.isSafeInteger(message.sequence) && message.sequence > 0) {
+        send({ type: 'cocina-state-ack', sequence: message.sequence });
+      }
+      if (!Number.isSafeInteger(message.turn) || message.turn < Math.max(turn, 1) ||
           !validState(message.snapshot)) return;
 
       const layout = state?.level === message.snapshot.level ? state : createKitchen(message.snapshot.level, 0);

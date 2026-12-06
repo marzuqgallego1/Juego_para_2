@@ -246,3 +246,22 @@ test('la cocción se completa a los 3,6 segundos y sigue mientras los cocineros 
   assert.equal(use(state, 'guest', 'cook-2', 3600), true);
   assert.deepEqual(state.players.guest.holding, { ingredient: 'rice', step: 1 });
 });
+
+test('una confirmación tardía libera solo el estado más reciente', async () => {
+  const { createSnapshotSender } = await catalog.find(game => game.id === 'cocina').load();
+  let revision = 0;
+  const sent = [];
+  const snapshots = createSnapshotSender(sequence => sent.push({ sequence, revision }));
+
+  snapshots.publish();
+  for (revision = 1; revision <= 1200; revision++) snapshots.publish();
+  assert.deepEqual(sent, [{ sequence: 1, revision: 0 }]);
+  snapshots.acknowledge(0);
+  assert.equal(sent.length, 1);
+  snapshots.acknowledge(1);
+  assert.deepEqual(sent.at(-1), { sequence: 2, revision: 1201 });
+  snapshots.acknowledge(1);
+  assert.equal(sent.length, 2);
+  snapshots.acknowledge(2);
+  assert.equal(sent.length, 2);
+});
