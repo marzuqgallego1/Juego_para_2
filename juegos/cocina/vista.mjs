@@ -1,5 +1,5 @@
-import { animal, dish, icon } from './arte.mjs';
-import { HEIGHT, INGREDIENTS, LEVELS, nearbyStation, orderStage, RECIPES, WIDTH } from './reglas.mjs';
+import { animal, dish, icon, ingredientIcon } from './arte.mjs?v=cocina-2';
+import { HEIGHT, INGREDIENTS, LEVELS, MOVE_INTERVAL, nearbyStation, orderStage, RECIPES, WIDTH } from './reglas.mjs?v=cocina-2';
 
 const TILE_X = 90;
 const TILE_Y = 78;
@@ -18,12 +18,15 @@ function clock(ms) {
 function stationName(station) {
   if (station.type === 'assembly') return `Armado ${station.index + 1}`;
   if (station.type === 'handoff') return 'Pasaplatos';
+  if (station.type === 'crate') return 'Caja';
+  if (station.type === 'cut' || station.type === 'cook') return `${STATION_NAMES[station.type]} ${station.id.endsWith('-2') ? 2 : 1}`;
   return INGREDIENTS[station.id]?.name ?? STATION_NAMES[station.id];
 }
 
 function stationIcon(station) {
   if (station.type === 'assembly') return 'plate';
   if (station.type === 'handoff') return 'handoff';
+  if (station.type === 'cut' || station.type === 'cook') return station.type;
   return station.id;
 }
 
@@ -44,19 +47,26 @@ function actionHint(state, role, station) {
   if (!station) return holding?.ingredient ? `Siguiente estación · ${nextStep(holding)}` : 'Acércate a una estación';
   switch (station.type) {
     case 'supply': return holding ? `En mano · ${holdingName(holding)}` : `Tomar ${stationName(station).toLowerCase()}`;
-    case 'cut':
+    case 'cut': {
+      const job = state.jobs[station.id];
+      if (job) return job.role === role ? 'Picando · sigue manteniendo pulsado' : 'Puesto de picado ocupado';
+      return holding?.ingredient && nextStep(holding) === 'Corte' ? 'Mantén pulsado para picar' : `${stationName(station)} · estación libre`;
+    }
     case 'cook': {
-      const job = state.jobs[station.type];
-      if (job) return job.readyAt > state.now ? `${stationName(station)} en curso` : 'Recoger ingrediente preparado';
-      return holding?.ingredient && nextStep(holding) === stationName(station) ? `Usar ${stationName(station).toLowerCase()}` : `${stationName(station)} · estación libre`;
+      const job = state.jobs[station.id];
+      if (job) return job.readyAt > state.now ? 'Cocción en curso' : 'Recoger ingrediente cocinado';
+      return holding?.ingredient && nextStep(holding) === 'Cocción' ? 'Poner a cocinar' : `${stationName(station)} · estación libre`;
     }
     case 'assembly':
       if (holding?.ingredient) return nextStep(holding) === 'Armado' ? `Añadir a ${stationName(station).toLowerCase()}` : `Siguiente estación · ${nextStep(holding)}`;
       if (holding?.plate) return `Dejar plato en ${stationName(station).toLowerCase()}`;
       return state.plates[station.index].length ? `Recoger plato de ${stationName(station).toLowerCase()}` : `${stationName(station)} · espacio libre`;
+    case 'crate':
     case 'handoff': {
-      const waiting = state.handoffs[station.index];
-      if (waiting) return holding ? 'Pasaplatos ocupado · busca un espacio libre' : `Recoger · ${holdingName(waiting)}`;
+      const crate = station.type === 'crate';
+      const waiting = (crate ? state.crates : state.handoffs)[station.index];
+      if (waiting) return holding ? (crate ? 'Caja ocupada' : 'Pasaplatos ocupado') : `Recoger · ${holdingName(waiting)}`;
+      if (crate) return holding?.ingredient ? 'Dejar ingrediente en la caja' : 'Caja libre · un ingrediente';
       return holding ? 'Dejar en el pasaplatos' : 'Pasaplatos libre';
     }
     case 'serve': return holding?.plate ? 'Entregar plato' : 'Entrega · trae un plato armado';
@@ -67,12 +77,13 @@ function actionHint(state, role, station) {
 
 function stationGraphic(station) {
   const position = `translate(${station.x * TILE_X} ${station.y * TILE_Y})`;
-  if (station.type === 'obstacle') {
-    return `<g class="ck-obstacle" transform="${position}">
-      <title>Obstáculo</title>
+  if (station.type === 'crate') {
+    return `<g data-station="${station.id}" class="ck-station ck-obstacle" transform="${position}">
+      <title>Caja para un ingrediente</title>
       <rect class="ck-wall" width="90" height="78"/>
       <rect class="ck-crate" x="6" y="6" width="78" height="66" rx="7"/>
-      <path d="M12 21h66m-66 17h66m-66 17h66M14 12l62 53m0-53L14 65"/>
+      <path class="ck-crate-lid" d="M12 21h66m-66 17h66m-66 17h66M14 12l62 53m0-53L14 65"/>
+      <g class="ck-station-item"></g>
     </g>`;
   }
   return `<g data-station="${station.id}" transform="${position}" class="ck-station ck-${station.type}">
@@ -82,15 +93,24 @@ function stationGraphic(station) {
     <path class="ck-counter-edge" d="M13 64h64"/>
     <g class="ck-station-item">${icon(stationIcon(station), 25, 7, 40)}</g>
     <text x="45" y="60" text-anchor="middle">${stationName(station)}</text>
+    ${station.type === 'cook' || station.type === 'cut' ? '<g class="ck-work-progress"><rect x="12" y="64" width="66" height="4" rx="2"/><rect class="ck-work-fill" x="12" y="64" width="0" height="4" rx="2"/></g>' : ''}
   </g>`;
 }
 
 function chefGraphic(role) {
   return `<g data-chef="${role}">
     <ellipse cx="44" cy="61" rx="23" ry="7" fill="#241b23" opacity=".27"/>
-    <rect x="24" y="32" width="41" height="29" rx="12" class="ck-apron"/>
-    ${animal(role === 'host' ? 0 : 1, 17, 3, 54, true)}
-    <g class="ck-held"></g>
+    <g class="ck-avatar">
+      <ellipse cx="34" cy="59" rx="7" ry="5" class="ck-foot ck-foot-left"/>
+      <ellipse cx="54" cy="59" rx="7" ry="5" class="ck-foot ck-foot-right"/>
+      <rect x="24" y="32" width="41" height="29" rx="12" class="ck-apron"/>
+      ${animal(role === 'host' ? 0 : 1, 17, 3, 54, true)}
+      <g class="ck-carry">
+        <g class="ck-held"></g>
+        <circle cx="34" cy="52" r="4" class="ck-paw"/>
+        <circle cx="54" cy="52" r="4" class="ck-paw"/>
+      </g>
+    </g>
     <text class="ck-chef-label" x="44" y="75" text-anchor="middle"></text>
   </g>`;
 }
@@ -109,7 +129,7 @@ function orderCard(order, now) {
 }
 
 export function createView(root, role) {
-  root.innerHTML = `<article class="ck-game" aria-label="Cocina a contrarreloj">
+  root.innerHTML = `<article class="ck-game" style="--ck-step: ${MOVE_INTERVAL}ms" aria-label="Cocina a contrarreloj">
     <header class="ck-header">
       <div><p class="ck-kicker">COCINA COOPERATIVA · DOS JUGADORES</p><h2>Cocina a contrarreloj</h2></div>
       <dl class="ck-metrics">
@@ -155,7 +175,7 @@ export function createView(root, role) {
             <button class="ck-act" type="button">Usar <kbd>E</kbd></button>
           </div>
         </div>
-        <p class="ck-keys">Flechas o WASD para moverte · E o espacio para usar la estación contigua</p>
+        <p class="ck-keys">Flechas o WASD para moverte · E o espacio para usar · mantén pulsado para picar</p>
       </section>
       <aside class="ck-recipe-book" aria-label="Recetario">
         <h3>Recetario</h3>
@@ -180,12 +200,15 @@ export function createView(root, role) {
   const controls = game.querySelectorAll('.ck-controls button');
   const chefs = [...game.querySelectorAll('[data-chef]')];
   let shownLevel;
+  let shownShift;
   let lastTickets;
   let lastStationItems = new Map();
 
   function render(state, ready, preview, feedback) {
     const model = state ?? preview;
     const playing = state?.phase === 'playing';
+    const continuing = playing && shownShift === model.startedAt;
+    shownShift = state?.startedAt;
     const current = playing ? nearbyStation(state, role) : null;
     const player = model.players[role];
     if (shownLevel !== model.level) {
@@ -194,46 +217,61 @@ export function createView(root, role) {
       shownLevel = model.level;
       const divided = model.handoffs.length === 2;
       game.classList.toggle('ck-divided', divided);
-      ui.traffic.hidden = model.handoffs.length === 0;
       ui.traffic.textContent = divided
-        ? 'Cocina dividida · intercambien ingredientes y platos por los pasaplatos.'
-        : 'Usa el pasaplatos para dejar o recoger ingredientes y platos.';
+        ? 'Cocina dividida · un ingrediente por caja · platos por los pasaplatos'
+        : 'Un ingrediente por caja · mantén pulsado Usar para picar';
+      ui.traffic.hidden = false;
     }
 
     for (const station of model.stations) {
-      if (station.type === 'obstacle') continue;
       const marker = stations.querySelector(`[data-station="${station.id}"]`);
       marker.classList.toggle('ck-near', station.id === current?.id);
-      if (station.type !== 'supply' && station.type !== 'serve' && station.type !== 'trash') {
-        const job = model.jobs[station.id];
-        const item = station.type === 'handoff' ? model.handoffs[station.index] : job?.item;
-        const plate = station.type === 'assembly' ? model.plates[station.index] : item?.plate;
-        const contents = plate?.length ? dish(plate, 24, 6, 42)
-          : item?.ingredient ? icon(item.ingredient, 27, 9, 36)
-          : icon(stationIcon(station), 25, 7, 40);
-        if (lastStationItems.get(station.id) !== contents) {
-          marker.querySelector('.ck-station-item').innerHTML = contents;
-          lastStationItems.set(station.id, contents);
-        }
-        const label = marker.querySelector('text');
-        label.textContent = job ? (job.readyAt <= model.now ? 'Listo' : `En ${stationName(station).toLowerCase()}`) : stationName(station);
-        marker.classList.toggle('ck-job-ready', Boolean(job && job.readyAt <= model.now));
-        marker.classList.toggle('ck-handoff-full', station.type === 'handoff' && Boolean(item));
+      if (station.type === 'supply' || station.type === 'serve' || station.type === 'trash') continue;
+
+      const job = model.jobs[station.id];
+      const jobReady = Boolean(job && job.readyAt <= model.now);
+      let item;
+      if (station.type === 'crate') item = model.crates[station.index];
+      if (station.type === 'handoff') item = model.handoffs[station.index];
+      if (station.type === 'cut' && job) item = model.players[job.role].holding;
+      if (station.type === 'cook' && job) item = jobReady ? { ...job.item, step: job.item.step + 1 } : job.item;
+
+      const plate = station.type === 'assembly' ? model.plates[station.index] : item?.plate;
+      const contents = plate?.length ? dish(plate, 24, 6, 42)
+        : item?.ingredient ? ingredientIcon(item, 27, station.type === 'crate' ? 20 : 9, 36)
+        : station.type === 'crate' ? '' : icon(stationIcon(station), 25, 7, 40);
+      if (lastStationItems.get(station.id) !== contents) {
+        marker.querySelector('.ck-station-item').innerHTML = contents;
+        lastStationItems.set(station.id, contents);
+      }
+      const label = marker.querySelector('text');
+      if (label) label.textContent = jobReady ? 'Listo' : job ? (station.type === 'cut' ? 'Picando' : 'Cocinando') : stationName(station);
+      marker.classList.toggle('ck-job-ready', jobReady);
+      marker.classList.toggle('ck-handoff-full', station.type === 'handoff' && Boolean(item));
+      marker.classList.toggle('ck-crate-full', station.type === 'crate' && Boolean(item));
+      marker.classList.toggle('ck-working', Boolean(job));
+      if (job) {
+        const fraction = Math.min(1, Math.max(0, (model.now - job.startedAt) / (job.readyAt - job.startedAt)));
+        marker.querySelector('.ck-work-fill').setAttribute('width', 66 * fraction);
       }
     }
 
     const overlap = model.players.host.x === model.players.guest.x && model.players.host.y === model.players.guest.y;
     for (const chef of chefs) {
       const side = chef.dataset.chef;
-      const { x, y, holding } = model.players[side];
+      const { x, y, holding, movedAt } = model.players[side];
       const offset = overlap ? (side === 'host' ? -12 : 12) : 0;
-      chef.setAttribute('transform', `translate(${x * TILE_X + offset} ${y * TILE_Y})`);
+      chef.classList.toggle('ck-glide', Boolean(continuing));
+      chef.classList.toggle('ck-walking', Boolean(playing && movedAt !== null && model.now - movedAt < MOVE_INTERVAL + 65));
+      chef.classList.toggle('ck-carrying', Boolean(holding));
+      chef.style.transform = `translate(${x * TILE_X + offset}px, ${y * TILE_Y}px)`;
       chef.querySelector('text').textContent = side === role ? 'TÚ' : 'PAREJA';
       const held = chef.querySelector('.ck-held');
       const itemKey = holdingName(holding);
       if (held.dataset.item !== itemKey) {
         held.dataset.item = itemKey;
-        held.innerHTML = holding?.plate ? dish(holding.plate, 57, 36, 30) : holding ? icon(holding.ingredient, 57, 36, 29) : '';
+        held.innerHTML = holding?.plate ? dish(holding.plate, 30, 40, 28)
+          : holding ? ingredientIcon(holding, 30, 38, 29) : '';
       }
     }
 

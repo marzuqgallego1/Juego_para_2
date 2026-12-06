@@ -94,7 +94,7 @@ body:has(#active-game.cocina-active) :is(#leave, #status) { display: none; }
 .ck-workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 24%, 285px); align-items: start; gap: 14px; }
 .ck-play { min-width: 0; }
 .ck-board { position: relative; border: 4px solid #8b634c; border-radius: 13px; background: #d5b291; overflow: hidden; }
-.ck-map { width: 100%; height: auto; display: block; aspect-ratio: 810 / 468; touch-action: manipulation; }
+.ck-map { width: 100%; height: auto; display: block; aspect-ratio: 810 / 468; touch-action: none; user-select: none; }
 .ck-station { cursor: pointer; }
 .ck-station text { font: 800 10.5px system-ui, sans-serif; fill: #342821; pointer-events: none; }
 .ck-counter-shadow { fill: #624633; opacity: .5; }
@@ -112,11 +112,38 @@ body:has(#active-game.cocina-active) :is(#leave, #status) { display: none; }
 .ck-obstacle .ck-wall { display: none; fill: #82674f; }
 .ck-divided .ck-obstacle .ck-wall { display: block; }
 .ck-obstacle .ck-crate { fill: #a77b57; stroke: #5b402e; stroke-width: 3; }
-.ck-obstacle path { fill: none; stroke: #674732; stroke-width: 2.5; opacity: .73; }
+.ck-obstacle .ck-crate-lid { fill: none; stroke: #674732; stroke-width: 2.5; opacity: .73; }
+.ck-crate-full .ck-crate { fill: #cba278; }
+.ck-near .ck-crate { stroke: #235642; stroke-width: 4; }
+.ck-work-progress { display: none; fill: #7d604e; }
+.ck-working .ck-work-progress { display: block; }
+.ck-work-fill { fill: #287b57; transition: width 100ms linear; }
 .ck-chefs { pointer-events: none; }
+.ck-glide { transition: transform var(--ck-step) linear; }
+.ck-foot, .ck-paw { fill: #a84f35; stroke: #4c3027; stroke-width: 1.6; }
+[data-chef="guest"] :is(.ck-foot, .ck-paw) { fill: #80649c; }
+.ck-carry { visibility: hidden; }
+.ck-carrying .ck-carry { visibility: visible; }
+.ck-walking .ck-avatar { animation: ck-bob 270ms ease-in-out infinite; }
+.ck-walking .ck-foot { animation: ck-step 270ms ease-in-out infinite alternate; }
+.ck-walking .ck-foot-right { animation-direction: alternate-reverse; }
+.ck-walking .ck-carry { animation: ck-load 270ms ease-in-out infinite; }
 .ck-apron { fill: #b75937; stroke: #4c3027; stroke-width: 2; }
 [data-chef="guest"] .ck-apron { fill: #674d86; }
 .ck-chef-label { font: 850 10.5px system-ui, sans-serif; fill: #fff6dd; paint-order: stroke; stroke: #342821; stroke-width: 3.4px; }
+
+@keyframes ck-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes ck-step {
+  from { transform: translateY(-4px); }
+  to { transform: translateY(4px); }
+}
+@keyframes ck-load {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(2px); }
+}
 
 .ck-cover {
   position: absolute;
@@ -185,7 +212,7 @@ body:has(#active-game.cocina-active) :is(#leave, #status) { display: none; }
 
 @media (min-width: 831px) {
   #active-game.cocina-active:not([hidden]) {
-    --ck-shell: clamp(830px, calc((100dvh - 330px) * 1.73 + 300px), 1256px);
+    --ck-shell: clamp(830px, calc((100dvh - 345px) * 1.73 + 300px), 1256px);
   }
 }
 
@@ -226,4 +253,9 @@ body:has(#active-game.cocina-active) :is(#leave, #status) { display: none; }
 
 @media (pointer: coarse) {
   .ck-game .ck-keys, .ck-act kbd { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-glide, .ck-work-fill { transition: none; }
+  .ck-walking :is(.ck-avatar, .ck-foot, .ck-carry) { animation: none; }
 }

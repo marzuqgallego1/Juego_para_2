@@ -1,13 +1,12 @@
-import { advance, apply, createKitchen, HEIGHT, INGREDIENTS, LEVELS, RECIPES, WIDTH } from './reglas.mjs';
-import { createView } from './vista.mjs';
+import { advance, apply, createKitchen, HEIGHT, INGREDIENTS, LEVELS, MOVE_INTERVAL, RECIPES, WIDTH, WORK_STATIONS } from './reglas.mjs?v=cocina-2';
+import { createView } from './vista.mjs?v=cocina-2';
 
 const KEYS = {
   arrowup: 'up', w: 'up', arrowdown: 'down', s: 'down',
   arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right',
 };
 const SIDES = ['host', 'guest'];
-const MOVE_INTERVAL = 135;
-const stylesheet = new URL('./cocina.css', import.meta.url).href;
+const stylesheet = new URL('./cocina.css?v=cocina-2', import.meta.url).href;
 
 function validIngredient(id) {
   return typeof id === 'string' && Object.hasOwn(INGREDIENTS, id);
@@ -31,10 +30,12 @@ function validHolding(item) {
 function validState(state) {
   if (!state || !Number.isInteger(state.level) || state.level < 1 || state.level > LEVELS ||
       !['playing', 'won', 'lost'].includes(state.phase) ||
-      ![state.goal, state.score, state.now, state.closesAt].every(Number.isFinite)) return false;
+      ![state.goal, state.score, state.now, state.startedAt, state.closesAt].every(Number.isFinite)) return false;
 
   if (!Array.isArray(state.plates) || state.plates.length !== 3 || !state.plates.every(validPlate) ||
       !Array.isArray(state.handoffs) || state.handoffs.length > 2 || !state.handoffs.every(validHolding) ||
+      !Array.isArray(state.crates) || state.crates.length > 5 ||
+      !state.crates.every(item => item === null || validIngredientItem(item)) ||
       !Array.isArray(state.orders) || state.orders.length > 8) return false;
 
   for (const order of state.orders) {
@@ -49,12 +50,16 @@ function validState(state) {
     if (!player || !Number.isInteger(player.x) || player.x < 0 || player.x >= WIDTH ||
         !Number.isInteger(player.y) || player.y < 0 || player.y >= HEIGHT ||
         !['up', 'down', 'left', 'right'].includes(player.facing) ||
+        (player.movedAt !== null && !Number.isFinite(player.movedAt)) ||
         !validHolding(player.holding)) return false;
   }
 
-  for (const type of ['cut', 'cook']) {
-    const job = state.jobs?.[type];
-    if (job !== null && !(validIngredientItem(job?.item) && Number.isFinite(job.readyAt))) return false;
+  for (const [id, type] of Object.entries(WORK_STATIONS)) {
+    const job = state.jobs?.[id];
+    if (job === null) continue;
+    if (!Number.isFinite(job?.startedAt) || !Number.isFinite(job.readyAt) || job.readyAt <= job.startedAt) return false;
+    const item = type === 'cook' ? job.item : SIDES.includes(job.role) && state.players[job.role].holding;
+    if (!validIngredientItem(item) || INGREDIENTS[item.ingredient].steps[item.step] !== type) return false;
   }
 
   const notice = state.notice;
@@ -81,6 +86,8 @@ export function mount({ root, role, send }) {
   let ready = false;
   let feedbackUntil = 0;
   let movement;
+  let using;
+  const pressedDirections = new Map();
   let lastRemoteMove = 0;
   let pendingGuest = !isHost;
 
@@ -107,7 +114,7 @@ export function mount({ root, role, send }) {
     if (action?.type === 'use') {
       if (side === role) feedbackUntil = done ? 0 : now + 1350;
       else send({ type: 'cocina-feedback', turn, done });
-    } else if (side === role) {
+    } else if (action?.type === 'move' && side === role) {
       feedbackUntil = 0;
     }
     publish();
@@ -132,9 +139,29 @@ export function mount({ root, role, send }) {
     movement = { source, timer: setInterval(move, MOVE_INTERVAL) };
   }
 
+  const useButton = game.querySelector('.ck-act');
+
+  function beginUse(source, id) {
+    if (state?.phase !== 'playing' || using !== undefined) return;
+    using = source;
+    act(id === undefined ? { type: 'use' } : { type: 'use', id });
+  }
+
+  function endUse(source) {
+    if (using !== source || using === undefined) return;
+    using = undefined;
+    act({ type: 'release' });
+  }
+
+  function clearInputs() {
+    pressedDirections.clear();
+    stopMoving();
+    endUse(using);
+  }
+
   start.addEventListener('click', () => {
     if (!isHost || !ready || state?.phase === 'playing') return;
-    stopMoving();
+    clearInputs();
     const nextLevel = state?.phase === 'won' ? state.level % LEVELS + 1 : state?.level ?? 1;
     state = createKitchen(nextLevel, Date.now());
     feedbackUntil = 0;
@@ -149,18 +176,29 @@ export function mount({ root, role, send }) {
     const key = event.key.toLowerCase();
     if (Object.hasOwn(KEYS, key)) {
       event.preventDefault();
-      if (!event.repeat) beginMoving(KEYS[key], key);
-    } else if ((key === 'e' || (key === ' ' && !event.target.closest?.('button'))) && !event.repeat) {
+      if (!event.repeat) {
+        pressedDirections.set(key, KEYS[key]);
+        beginMoving(KEYS[key], key);
+      }
+    } else if (key === 'e' || (key === ' ' && !event.target.closest?.('button')) ||
+        (event.target === useButton && (key === ' ' || key === 'enter'))) {
       event.preventDefault();
-      act({ type: 'use' });
+      if (!event.repeat) beginUse(key);
     }
   }, listener);
   window.addEventListener('keyup', event => {
-    if (movement?.source === event.key.toLowerCase()) stopMoving();
+    const key = event.key.toLowerCase();
+    pressedDirections.delete(key);
+    if (movement?.source === key) {
+      stopMoving();
+      const previous = [...pressedDirections].at(-1);
+      if (previous) beginMoving(previous[1], previous[0]);
+    }
+    endUse(key);
   }, listener);
-  window.addEventListener('blur', stopMoving, listener);
+  window.addEventListener('blur', clearInputs, listener);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopMoving();
+    if (document.hidden) clearInputs();
   }, listener);
 
   for (const button of game.querySelectorAll('[data-dir]')) {
@@ -178,10 +216,23 @@ export function mount({ root, role, send }) {
       if (event.detail === 0) act({ type: 'move', dir: button.dataset.dir });
     }, listener);
   }
-  game.querySelector('.ck-act').addEventListener('click', () => act({ type: 'use' }), listener);
-  game.querySelector('.ck-map').addEventListener('click', event => {
-    const id = event.target.closest('[data-station]')?.dataset.station;
-    if (id) act({ type: 'use', id });
+  const map = game.querySelector('.ck-map');
+  for (const target of [useButton, map]) {
+    target.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || state?.phase !== 'playing') return;
+      const id = target === map ? event.target.closest('[data-station]')?.dataset.station : undefined;
+      if (target === map && !id) return;
+      target.setPointerCapture(event.pointerId);
+      beginUse(event.pointerId, id);
+    }, listener);
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      target.addEventListener(name, event => endUse(event.pointerId), listener);
+    }
+  }
+  useButton.addEventListener('click', event => {
+    if (event.detail !== 0) return;
+    beginUse('click');
+    endUse('click');
   }, listener);
 
   let lastHello = 0;
@@ -189,7 +240,7 @@ export function mount({ root, role, send }) {
     const now = Date.now();
     if (isHost && state?.phase === 'playing') {
       advance(state, now);
-      if (state.phase !== 'playing') stopMoving();
+      if (state.phase !== 'playing') clearInputs();
       publish();
     } else if (pendingGuest && now - lastHello >= 900) {
       lastHello = now;
@@ -222,10 +273,12 @@ export function mount({ root, role, send }) {
           !validState(message.snapshot)) return;
 
       const layout = state?.level === message.snapshot.level ? state : createKitchen(message.snapshot.level, 0);
-      if (message.snapshot.handoffs.length !== layout.handoffs.length) return;
+      if (message.snapshot.handoffs.length !== layout.handoffs.length || message.snapshot.crates.length !== layout.crates.length) return;
 
       if (message.turn !== turn || message.snapshot.phase !== 'playing') {
+        pressedDirections.clear();
         stopMoving();
+        using = undefined;
         feedbackUntil = 0;
       }
       turn = message.turn;
@@ -235,7 +288,7 @@ export function mount({ root, role, send }) {
     },
     destroy() {
       clearInterval(timer);
-      stopMoving();
+      clearInputs();
       events.abort();
       link.remove();
       frame?.classList.remove('cocina-active');

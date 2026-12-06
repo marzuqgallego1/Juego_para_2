@@ -1,6 +1,9 @@
 export const WIDTH = 9;
 export const HEIGHT = 6;
 export const LEVELS = 6;
+export const MOVE_INTERVAL = 135;
+export const WORK_TIME = { cut: 1250, cook: 3600 };
+export const WORK_STATIONS = { cut: 'cut', 'cut-2': 'cut', cook: 'cook', 'cook-2': 'cook' };
 
 export const DIRECTIONS = {
   up: [0, -1],
@@ -27,15 +30,18 @@ const STATION_IDS = ['carrot', 'pepper', 'mushroom', 'rice', 'cut', 'cook', 'ser
 const STATION_TYPES = { cut: 'cut', cook: 'cook', serve: 'serve', trash: 'trash' };
 const COUNTERS = [[1, 0], [3, 0], [5, 0], [7, 0], [7, 5], [5, 5], [3, 5], [1, 5]];
 const SPLIT_COUNTERS = [[1, 0], [5, 0], [3, 0], [7, 0], [1, 5], [7, 5], [3, 5], [5, 5]];
+const EXTRA_WORK = [
+  [[0, 0], [8, 5]], [[0, 5], [8, 0]], [[0, 0], [8, 0]],
+  [[8, 0], [0, 5]], [[0, 0], [8, 0]], [[0, 0], [8, 5]],
+];
 const OBSTACLES = {
   1: [[2, 3], [6, 3]],
   2: [[2, 2], [6, 3]],
-  4: [[1, 2], [7, 3], [7, 4], [4, 1]],
+  4: [[1, 2], [8, 3], [7, 4], [4, 1]],
   6: [[2, 3], [3, 3], [6, 2], [7, 2], [5, 4]],
 };
 const MENU = ['salad', 'stew', 'salad', 'roast', 'bowl', 'stew', 'roast', 'bowl'];
 const ARRIVALS = [0, 18, 36, 52, 68, 84, 100, 116];
-const WORK_TIME = { cut: 900, cook: 1800 };
 const SHIFT_LENGTH = 150_000;
 
 export function levelRules(level) {
@@ -52,6 +58,12 @@ function kitchenLayout(level) {
     const y = level === 5 ? HEIGHT - 1 - row : row;
     return { id, x, y, type: STATION_TYPES[id] ?? 'supply' };
   });
+  EXTRA_WORK[level - 1].forEach(([column, row], index) => {
+    const type = index === 0 ? 'cut' : 'cook';
+    const x = level === 5 ? WIDTH - 1 - column : column;
+    const y = level === 5 ? HEIGHT - 1 - row : row;
+    stations.push({ id: `${type}-2`, type, x, y });
+  });
   const assemblyX = [3, 2, 5, 3, 1, 4][level - 1];
   for (let index = 0; index < 3; index++) {
     stations.push({ id: `plate-${index + 1}`, type: 'assembly', index, x: assemblyX + index, y: level % 2 ? 2 : 3 });
@@ -59,18 +71,18 @@ function kitchenLayout(level) {
 
   const blocks = divided ? [[4, 0], [4, 2], [4, 3], [4, 5]] : OBSTACLES[level];
   blocks.forEach(([x, y], index) => {
-    stations.push({ id: `block-${index + 1}`, type: 'obstacle', x, y });
+    stations.push({ id: `block-${index + 1}`, type: 'crate', index, x, y });
   });
   const passCounters = divided ? [[4, 1], [4, 4]] : level === 2 ? [[6, 2]] : [];
   passCounters.forEach(([x, y], index) => {
     stations.push({ id: `pass-${index + 1}`, type: 'handoff', index, x, y });
   });
 
-  return { stations, handoffs: passCounters.map(() => null) };
+  return { stations, handoffs: passCounters.map(() => null), crates: blocks.map(() => null) };
 }
 
 export function createKitchen(level, now) {
-  const makePlayer = (x, facing) => ({ x, y: 3, facing, holding: null });
+  const makePlayer = (x, facing) => ({ x, y: 3, facing, holding: null, movedAt: null });
   const state = {
     level,
     now,
@@ -85,7 +97,7 @@ export function createKitchen(level, now) {
     ...kitchenLayout(level),
     players: { host: makePlayer(1, 'right'), guest: makePlayer(7, 'left') },
     plates: [[], [], []],
-    jobs: { cut: null, cook: null },
+    jobs: Object.fromEntries(Object.keys(WORK_STATIONS).map(id => [id, null])),
   };
   advance(state, now);
   return state;
@@ -102,6 +114,14 @@ export function advance(state, now) {
   if (state.phase !== 'playing') return;
   state.now = Math.min(Math.max(now, state.now), state.closesAt);
   const closing = state.now === state.closesAt;
+
+  for (const [id, type] of Object.entries(WORK_STATIONS)) {
+    const job = state.jobs[id];
+    if (type === 'cut' && job && (job.readyAt <= state.now || closing)) {
+      if (job.readyAt <= state.now) state.players[job.role].holding.step++;
+      state.jobs[id] = null;
+    }
+  }
 
   while (state.nextOrder < ARRIVALS.length) {
     const index = state.nextOrder;
@@ -136,7 +156,7 @@ export function advance(state, now) {
 export function nearbyStation(state, role) {
   const player = state.players[role];
   const [dx, dy] = DIRECTIONS[player.facing];
-  const adjacent = state.stations.filter(station => station.type !== 'obstacle' && distance(player, station) === 1);
+  const adjacent = state.stations.filter(station => distance(player, station) === 1);
   return adjacent.find(station => station.x === player.x + dx && station.y === player.y + dy) ?? adjacent[0];
 }
 
@@ -144,19 +164,34 @@ function distance(a, b) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
-function work(state, player, type) {
-  const current = state.jobs[type];
+function activeCut(state, role) {
+  return Object.keys(WORK_STATIONS).find(id => WORK_STATIONS[id] === 'cut' && state.jobs[id]?.role === role);
+}
+
+function work(state, role, { id, type }) {
+  const player = state.players[role];
+  const current = state.jobs[id];
   if (current) {
-    if (player.holding || current.readyAt > state.now) return false;
-    player.holding = current.item;
-    state.jobs[type] = null;
+    if (type === 'cut' || player.holding || current.readyAt > state.now) return false;
+    player.holding = { ...current.item, step: current.item.step + 1 };
+    state.jobs[id] = null;
     return true;
   }
 
   const item = player.holding;
   if (!item?.ingredient || INGREDIENTS[item.ingredient].steps[item.step] !== type) return false;
-  state.jobs[type] = { item: { ...item, step: item.step + 1 }, readyAt: state.now + WORK_TIME[type] };
-  player.holding = null;
+  const timing = { startedAt: state.now, readyAt: state.now + WORK_TIME[type] };
+  state.jobs[id] = type === 'cut' ? { ...timing, role } : { ...timing, item };
+  if (type === 'cook') player.holding = null;
+  return true;
+}
+
+function exchange(slot, index, player) {
+  const held = player.holding;
+  const waiting = slot[index];
+  if (Boolean(held) === Boolean(waiting)) return false;
+  slot[index] = held;
+  player.holding = waiting;
   return true;
 }
 
@@ -203,7 +238,14 @@ export function apply(state, role, action, now) {
   advance(state, now);
   if (state.phase !== 'playing' || !Object.hasOwn(state.players, role)) return false;
   const player = state.players[role];
+  const cutting = activeCut(state, role);
+  if (action?.type === 'release') {
+    if (!cutting) return false;
+    state.jobs[cutting] = null;
+    return true;
+  }
   if (action?.type === 'move' && typeof action.dir === 'string' && Object.hasOwn(DIRECTIONS, action.dir)) {
+    if (cutting) state.jobs[cutting] = null;
     const [dx, dy] = DIRECTIONS[action.dir];
     player.facing = action.dir;
     const x = player.x + dx;
@@ -211,10 +253,11 @@ export function apply(state, role, action, now) {
     if (x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT && !state.stations.some(station => station.x === x && station.y === y)) {
       player.x = x;
       player.y = y;
+      player.movedAt = state.now;
     }
     return true;
   }
-  if (action?.type !== 'use') return false;
+  if (action?.type !== 'use' || cutting) return false;
   const station = action.id === undefined
     ? nearbyStation(state, role)
     : state.stations.find(candidate => candidate.id === action.id);
@@ -227,17 +270,13 @@ export function apply(state, role, action, now) {
       return true;
     case 'cut':
     case 'cook':
-      return work(state, player, station.type);
+      return work(state, role, station);
     case 'assembly':
       return assemble(state, player, station.index);
-    case 'handoff': {
-      const held = player.holding;
-      const waiting = state.handoffs[station.index];
-      if (Boolean(held) === Boolean(waiting)) return false;
-      state.handoffs[station.index] = held;
-      player.holding = waiting;
-      return true;
-    }
+    case 'crate':
+      return !player.holding?.plate && exchange(state.crates, station.index, player);
+    case 'handoff':
+      return exchange(state.handoffs, station.index, player);
     case 'serve':
       return serve(state, player);
     case 'trash':

@@ -1,10 +1,23 @@
+import { INGREDIENTS } from './reglas.mjs?v=cocina-2';
+
 const outline = 'stroke="#332623" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"';
 
 const ingredients = {
   carrot: '<path fill="#ff9550" d="M20 14c-5-5-10-3-12 2L3 29c-.5 2 1 3 3 2l13-6c5-3 5-7 1-11Z"/><path fill="none" stroke="#42835a" d="m20 14 7-8m-5 9 9-3m-12 .5 2-9"/><path fill="none" stroke="#b75e36" d="m10 20 3 2m2-6 3 2"/>',
   pepper: '<path fill="#e96e62" d="M18 10c7-7 14 1 12 9-2 10-8 13-12 10-7 4-13-1-14-9-2-8 7-15 14-10Z"/><path fill="none" stroke="#42835a" d="M17 13c-2-5 0-8 4-10"/><path fill="none" stroke="#ad4844" d="M22 17c2 4 0 7-1 9"/>',
   mushroom: '<path fill="#fff1db" d="M13 17h8l2 11c-3 3-10 3-12 0Z"/><path fill="#ce986e" d="M3 19C3 9 9 5 17 5s14 5 14 14c-8 3-20 3-28 0Z"/><path fill="none" stroke="#f3c4a0" d="M9 13c1-2 3-3 5-3"/>',
-  rice: '<path fill="#fff4d8" d="M4 17c0-4 3-5 6-5 0-4 6-6 8-3 4-2 7 0 8 4 3 0 4 3 4 4Z"/><path fill="#e4bd68" d="M3 17h28c-1 7-6 12-14 12S4 24 3 17Z"/><path fill="none" stroke="#986947" d="m11 12 1 1m9-1 1 1m-6 1 1 1"/>',
+  rice: '<path fill="#c99966" d="m11 8-2-5 7 2 7-2-2 5c4 4 8 10 8 15 0 6-4 7-12 7S5 29 5 23c0-5 3-11 6-15Z"/><path fill="none" d="M11 8h10"/><path fill="#fff4d8" d="M11 18c0-3 4-3 4 0s-4 4-4 0Zm7 4c0-3 5-4 5 0s-5 4-5 0Z"/>',
+};
+
+const chopped = {
+  carrot: '<g fill="#ff9954"><rect x="4" y="13" width="10" height="10" rx="3" transform="rotate(-18 9 18)"/><rect x="17" y="5" width="10" height="10" rx="3" transform="rotate(18 22 10)"/><rect x="19" y="20" width="10" height="10" rx="3" transform="rotate(12 24 25)"/></g><path fill="none" stroke="#ffe0aa" d="m8 17 3 1m10-9 3 1m-1 14 3 1"/>',
+  pepper: '<g fill="none" stroke-width="7"><path stroke="#342622" d="M6 8q10 0 13 8M5 22q6 6 15 5m3-19 5 2m-3 9 2 2"/><path stroke="#ec6960" stroke-width="4" d="M6 8q10 0 13 8M5 22q6 6 15 5m3-19 5 2m-3 9 2 2"/></g>',
+  mushroom: '<path fill="#ead5b9" d="M5 16c-2-6 4-10 9-8 5 2 6 8 2 11l-4-2-2 6-4-2 2-6Z"/><path fill="#f5e4cd" d="M18 22c-3-4 1-10 6-10 6 1 8 6 5 10l-4-1-1 8-4-1 1-7Z"/>',
+};
+
+const cooked = {
+  mushroom: '<path fill="#b97950" d="M4 22c0-6 6-8 10-4 2-5 7-5 10-1 4-2 7 1 6 5-2 6-7 8-13 8S5 28 4 22Z"/><path fill="none" stroke="#f4bd7d" d="m9 22 3 1m6-3 3 1m3 4 3-1"/><path fill="none" stroke="#725b4a" d="M11 13c-4-3 4-4 1-8m10 8c-4-3 4-4 1-8"/>',
+  rice: '<path fill="#fff4d8" d="M4 19c0-4 3-5 6-5 0-4 6-6 8-3 4-2 7 0 8 4 3 0 4 3 4 4Z"/><path fill="#78b5a5" d="M3 19h28c-1 6-6 11-14 11S4 25 3 19Z"/><path fill="none" stroke="#725b4a" d="M10 10c-3-2 2-4 1-7m10 5c-3-2 2-4 1-7"/>',
 };
 
 const stationIcons = {
@@ -25,9 +38,19 @@ const animals = [
 ];
 
 export function icon(name, x = 0, y = 0, size = 34) {
+  return glyph(ingredients[name] ?? stationIcons[name], x, y, size);
+}
+
+function glyph(contents, x, y, size) {
   return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 34 34" aria-hidden="true">
-    <g ${outline}>${ingredients[name] ?? stationIcons[name]}</g>
+    <g ${outline}>${contents}</g>
   </svg>`;
+}
+
+export function ingredientIcon({ ingredient, step }, x, y, size) {
+  const stage = INGREDIENTS[ingredient].steps[step - 1];
+  const art = stage === 'cut' ? chopped[ingredient] : stage === 'cook' ? cooked[ingredient] : ingredients[ingredient];
+  return glyph(art, x, y, size);
 }
 
 export function animal(index, x = 0, y = 0, size = 34, chef = false) {
@@ -45,6 +68,9 @@ export function animal(index, x = 0, y = 0, size = 34, chef = false) {
 export function dish(ingredients, x = 0, y = 0, size = 54) {
   return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 54 54" aria-hidden="true">
     ${icon('plate', 0, 0, 54)}
-    ${ingredients.map((ingredient, i) => icon(ingredient, 10 + (i % 2) * 14, 10 + Math.floor(i / 2) * 15, 20)).join('')}
+    ${ingredients.map((ingredient, i) => ingredientIcon(
+      { ingredient, step: INGREDIENTS[ingredient].steps.length },
+      10 + (i % 2) * 14, 10 + Math.floor(i / 2) * 15, 20,
+    )).join('')}
   </svg>`;
 }

@@ -33,9 +33,12 @@ function prep(state, role, ingredient, slot) {
   assert.equal(use(state, role, ingredient), true);
   for (const station of steps[ingredient]) {
     assert.equal(use(state, role, station), true);
-    assert.equal(use(state, role, station), false);
-    advance(state, state.now + 2000);
-    assert.equal(use(state, role, station), true);
+    if (station === 'cut') advance(state, state.now + 1250);
+    else {
+      assert.equal(use(state, role, station), false);
+      advance(state, state.now + 3600);
+      assert.equal(use(state, role, station), true);
+    }
   }
   assert.equal(use(state, role, slot), true);
 }
@@ -137,8 +140,7 @@ test('una cocina dividida exige pasar ingredientes y el plato terminado entre co
 
   assert.equal(use(state, 'host', 'carrot'), true);
   assert.equal(use(state, 'host', 'cut'), true);
-  advance(state, 900);
-  assert.equal(use(state, 'host', 'cut'), true);
+  advance(state, 1250);
 
   assert.equal(use(state, 'guest', 'pepper'), true);
   assert.equal(use(state, 'host', 'pass-1'), true);
@@ -151,8 +153,7 @@ test('una cocina dividida exige pasar ingredientes y el plato terminado entre co
   assert.equal(use(state, 'guest', 'plate-1'), true);
 
   assert.equal(use(state, 'host', 'cut'), true);
-  advance(state, 1800);
-  assert.equal(use(state, 'host', 'cut'), true);
+  advance(state, 2500);
   assert.equal(use(state, 'host', 'pass-1'), true);
   assert.equal(use(state, 'guest', 'pass-1'), true);
   assert.equal(use(state, 'guest', 'plate-1'), true);
@@ -180,4 +181,68 @@ test('los obstáculos del último nivel dejan paso entre los mostradores del sur
   }
   assert.equal(state.players.host.x, 4);
   assert.equal(state.players.host.y, 5);
+});
+
+test('una caja admite un solo ingrediente y la pareja puede recogerlo', () => {
+  const state = createKitchen(1, 0);
+  assert.equal(use(state, 'host', 'carrot'), true);
+  assert.equal(use(state, 'host', 'block-1'), true);
+  assert.equal(state.players.host.holding, null);
+  assert.equal(use(state, 'guest', 'pepper'), true);
+  assert.equal(use(state, 'guest', 'block-1'), false);
+  assert.equal(use(state, 'guest', 'block-2'), true);
+  assert.equal(use(state, 'guest', 'block-1'), true);
+  assert.deepEqual(state.players.guest.holding, { ingredient: 'carrot', step: 0 });
+  assert.equal(use(state, 'host', 'block-1'), false);
+  const plated = createKitchen(1, 0);
+  salad(plated);
+  assert.equal(use(plated, 'guest', 'block-1'), false);
+  assert.deepEqual(plated.players.guest.holding, { plate: ['carrot', 'pepper'] });
+});
+
+test('picar exige mantener la acción y soltar o moverse interrumpe el corte', () => {
+  const state = createKitchen(1, 0);
+  assert.equal(use(state, 'host', 'carrot'), true);
+  assert.equal(use(state, 'host', 'cut'), true);
+  assert.equal(apply(state, 'host', { type: 'release' }, 1249), true);
+  advance(state, 1500);
+  assert.equal(state.players.host.holding.step, 0);
+  assert.equal(use(state, 'host', 'cut'), true);
+  apply(state, 'host', { type: 'move', dir: 'left' }, 1550);
+  advance(state, 3000);
+  assert.equal(state.players.host.holding.step, 0);
+  assert.equal(use(state, 'host', 'cut'), true);
+  advance(state, 4249);
+  assert.equal(state.players.host.holding.step, 0);
+  advance(state, 4250);
+  assert.equal(state.players.host.holding.step, 1);
+});
+
+test('cada cocina tiene dos puestos independientes de corte y dos de cocción', () => {
+  for (let level = 1; level <= 6; level++) {
+    const { stations, players } = createKitchen(level, 0);
+    assert.equal(stations.filter(station => station.type === 'cut').length, 2);
+    assert.equal(stations.filter(station => station.type === 'cook').length, 2);
+    assert.equal(new Set(stations.map(({ x, y }) => `${x},${y}`)).size, stations.length);
+    for (const { x, y } of Object.values(players)) {
+      assert(!stations.some(station => station.x === x && station.y === y), `Salida tapada en el nivel ${level}`);
+    }
+  }
+  const state = createKitchen(1, 0);
+  assert.equal(use(state, 'host', 'carrot'), true);
+  assert.equal(use(state, 'guest', 'pepper'), true);
+  assert.equal(use(state, 'host', 'cut'), true);
+  assert.equal(use(state, 'guest', 'cut-2'), true);
+  advance(state, 1250);
+  assert.equal(state.players.host.holding.step, 1);
+  assert.equal(state.players.guest.holding.step, 1);
+});
+
+test('la cocción se completa a los 3,6 segundos y sigue mientras los cocineros se mueven', () => {
+  const state = createKitchen(1, 0);
+  assert.equal(use(state, 'host', 'rice'), true);
+  assert.equal(use(state, 'host', 'cook-2'), true);
+  assert.equal(use(state, 'host', 'cook-2', 3599), false);
+  assert.equal(use(state, 'guest', 'cook-2', 3600), true);
+  assert.deepEqual(state.players.guest.holding, { ingredient: 'rice', step: 1 });
 });
